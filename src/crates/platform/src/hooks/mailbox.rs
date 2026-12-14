@@ -66,10 +66,11 @@ pub(crate) fn standing(data: &Path, client: &str, session: &str, now: SystemTime
 }
 
 /// The session calling Agent HUD's MCP tool `tool` from the process `parent`
-/// (the relay's parent), as the observer in that process noted it: Agent
-/// HUD's id of the session (`pi:<id>`, `opencode:<id>`). A note with the
-/// same arguments wins; without one, the only session calling that tool.
-/// Several sessions that could be calling leave the caller unknown.
+/// (the relay's parent), as the observer in that process or the client's own
+/// call-note hook noted it: Agent HUD's id of the session (`pi:<id>`,
+/// `opencode:<id>`, `workbuddy:<id>`). A note with the same arguments wins;
+/// without one, the only session calling that tool. Several sessions that
+/// could be calling leave the caller unknown.
 pub fn caller(
     data: &Path,
     parent: u32,
@@ -88,7 +89,8 @@ pub fn caller(
         .filter_map(|(_, note)| {
             let session = note["sessionId"].as_str()?;
             let (client, raw) = session.split_once(':')?;
-            (crate::delivery::Provider::parse(client).is_some_and(|p| p.uses_observer())
+            (crate::delivery::Provider::parse(client)
+                .is_some_and(|p| p.uses_observer() || p.notes_calls())
                 && crate::claude_plugin::valid_name(raw))
             .then(|| (session.to_owned(), note["arguments"].clone()))
         })
@@ -208,5 +210,31 @@ mod tests {
             json!({"tool":"list_sessions","arguments":{},"sessionId":"omp:s","at":at}),
         );
         assert_eq!(caller(&data, 4242, "list_sessions", &json!({}), now), None);
+    }
+
+    #[test]
+    fn a_call_note_of_a_client_that_notes_its_calls_names_its_session() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let calls = data.join("hook-channel/calls/4242");
+        let now = SystemTime::now();
+        let at = millis(now);
+        let send = json!({"to":"pi:x","text":"hi"});
+        put(
+            &calls,
+            "w.json",
+            json!({"tool":"send_message","arguments":send,"sessionId":"workbuddy:conv-3","at":at}),
+        );
+        assert_eq!(
+            caller(&data, 4242, "send_message", &send, now).as_deref(),
+            Some("workbuddy:conv-3")
+        );
+        // A client that notes no calls of its own is never named.
+        put(
+            &calls,
+            "x.json",
+            json!({"tool":"start_session","arguments":{},"sessionId":"cursor:conv-1","at":at}),
+        );
+        assert_eq!(caller(&data, 4242, "start_session", &json!({}), now), None);
     }
 }

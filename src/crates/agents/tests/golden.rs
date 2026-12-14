@@ -65,6 +65,7 @@ const FLAGS: &[&str] = &[
     "--session-origin-hook",
     "--compaction-hook",
     "--rewake-hook",
+    "--call-note-hook",
     "--unknown-hook",
 ];
 /// Windows executables passed to `patch_configuration_for_windows`.
@@ -445,6 +446,9 @@ fn default_matcher(source: &str, flag: &str) -> Option<&'static str> {
         "--attention-hook" | "--compaction-hook" if source == "droid" => None,
         "--attention-hook" => Some("permission_prompt|agent_needs_input"),
         "--compaction-hook" => Some("auto"),
+        "--call-note-hook" => {
+            Some("^(mcp__.+__)?(send_message|start_session|list_sent_messages|get_replies)$")
+        }
         _ => None,
     }
 }
